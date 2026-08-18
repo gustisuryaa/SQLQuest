@@ -79,4 +79,4 @@ The AI Tutor works without any configuration using its built-in simulated respon
 
 ## License
 
-No license file is currently included in this repository. Add a license of your choice before distributing or open-sourcing the project.
+No license file is currently included in this repository.
