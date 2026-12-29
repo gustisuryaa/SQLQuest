@@ -9,6 +9,9 @@ final class JoinViewModel: ObservableObject {
 
     @Published var selectedJoin: JoinType = .inner
 
+    @Published var input = ""
+    @Published var feedback = ""
+
     // MARK: - Source Data
 
     let students: [Student] = [
@@ -26,7 +29,7 @@ final class JoinViewModel: ObservableObject {
     // MARK: - SQL String
 
     var generatedSQL: String {
-        "SELECT *\nFROM Students\n\(selectedJoin.rawValue) Clubs\nON Students.id = Clubs.id;"
+        "SELECT Students.id, Students.name,\n       Clubs.club_name\nFROM Students\n\(selectedJoin.rawValue) Clubs\nON Students.id = Clubs.id;"
     }
 
     // MARK: - Join Computation
@@ -36,23 +39,19 @@ final class JoinViewModel: ObservableObject {
         case .inner:
             return students.compactMap { student in
                 guard let club = clubs.first(where: { $0.id == student.id }) else { return nil }
-                return JoinedResult(studentId: "\(student.id)", studentName: student.name, clubName: club.clubName)
+                return JoinedResult(id: student.id, student: student.name, club: club.clubName)
             }
 
         case .left:
             return students.map { student in
                 let club = clubs.first(where: { $0.id == student.id })
-                return JoinedResult(studentId: "\(student.id)", studentName: student.name, clubName: club?.clubName ?? "NULL")
+                return JoinedResult(id: student.id, student: student.name, club: club?.clubName)
             }
 
         case .right:
             return clubs.map { club in
                 let student = students.first(where: { $0.id == club.id })
-                return JoinedResult(
-                    studentId:   student.map { "\($0.id)" } ?? "NULL",
-                    studentName: student?.name ?? "NULL",
-                    clubName:    club.clubName
-                )
+                return JoinedResult(id: club.id, student: student?.name, club: club.clubName)
             }
         }
     }
@@ -60,20 +59,20 @@ final class JoinViewModel: ObservableObject {
     // MARK: - NLP Processing
     // Keyword-based intent parser. Expands to AI-driven in AITutorViewModel.
 
-    func processNaturalLanguage(query: String) {
-        let q = query.lowercased()
+    func processNaturalLanguage(query: String) -> Bool {
+        let q = query.lowercased().split { !$0.isLetter }.joined(separator: " ")
 
-        let leftSignals  = ["all students", "every student", "left", "include unmatched student", "student without"]
-        let rightSignals = ["all clubs", "every club", "right", "include unmatched club", "club without"]
-        let innerSignals = ["only matched", "intersection", "both tables", "matching", "only members"]
+        let leftSignals  = ["all students", "every student", "left", "include unmatched student", "student without", "students without"]
+        let rightSignals = ["all clubs", "every club", "right", "include unmatched club", "club without", "clubs without"]
+        let innerSignals = ["inner", "only matched", "intersection", "both tables", "matching", "only members"]
 
-        if leftSignals.contains(where: q.contains) {
-            withAnimation(.spring()) { selectedJoin = .left }
-        } else if rightSignals.contains(where: q.contains) {
-            withAnimation(.spring()) { selectedJoin = .right }
-        } else if innerSignals.contains(where: q.contains) {
-            withAnimation(.spring()) { selectedJoin = .inner }
+        let choices: [(JoinType, [String])] = [(.left, leftSignals), (.right, rightSignals), (.inner, innerSignals)]
+        let matches = choices.filter { choice in
+            choice.1.contains { (" " + q + " ").contains(" " + $0 + " ") }
         }
+        guard matches.count == 1 else { return false }
+        selectedJoin = matches[0].0
+        return true
     }
 
     // MARK: - Accessibility

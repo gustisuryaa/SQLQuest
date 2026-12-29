@@ -1,82 +1,95 @@
 # SQLQuest
 
-SQLQuest is an interactive iOS/iPadOS app built with SwiftUI that teaches SQL JOIN concepts (INNER, LEFT, and RIGHT JOIN) through live visual diagrams, hands-on data exploration, gamified quests, and an embedded AI tutor. It is packaged as a Swift Playground App (`.swiftpm`) and targets iOS 16.0 and later.
+Learn SQL joins on iPhone and iPad by following individual rows through a query. Switch the join type, inspect the generated SQL, and see why a student without a club disappears or returns with a `NULL` value.
 
-## Overview
+**Swift 6 · SwiftUI · iOS and iPadOS 16+ · 28 practice quests · Offline lessons**
 
-Understanding how SQL JOINs behave is often abstract when taught only through text and static diagrams. SQLQuest turns the concept into something visual and interactive: users pick a JOIN type and immediately see the underlying Venn diagram, an animated data flow between two tables, the generated SQL, and the resulting row set update in real time. The app then reinforces that understanding through a 28-quest progression system and a context-aware AI chat tutor.
+## Explore the same data three ways
 
-## Features
+![Three SwiftUI examples. INNER returns two matching pairs, LEFT also keeps Carol, and RIGHT also keeps Chess Club.](docs/images/joins.png)
 
-### Explore Joins (two-table mode)
-- Interactive Venn diagram and animated particle flow that visualize how an INNER, LEFT, or RIGHT JOIN combines a `Students` table and a `Clubs` table.
-- Live, syntax-highlighted SQL statement that updates as the JOIN type changes.
-- A natural-language input field that maps a plain-English description (for example, "show all students, even without a club") to the matching JOIN type.
-- A raw data inspector sheet showing the two underlying source tables before any JOIN is applied.
-- VoiceOver accessibility descriptions for the diagram and result rows.
+*These previews combine app components rendered with SwiftUI on macOS. Device navigation and controls are omitted. In the app, you switch between the three examples.*
 
-### 3-Table Joins (advanced mode)
-- A chained JOIN pipeline across three tables: `Students`, `Enrollments`, and `Courses`.
-- Independent JOIN type selection for each junction (Students to Enrollments, and Enrollments to Courses).
-- A three-way Venn visualization and a dynamically generated multi-column result table.
-- Generated SQL preview reflecting both JOIN choices.
+Try this first in **Explore Joins**.
 
-### Quest Mode
-- 28 quests spread across five difficulty tiers: Newbie, Easy, Medium, Hard, and SQL Expert.
-- Four distinct question mechanics: Multiple Choice, SQL Builder, Reverse Engineer (infer the JOIN from a result table), and Sequence Order (reassemble scrambled SQL clauses).
-- Per-difficulty countdown timer, an optional hint system, and an XP and leveling system (SQL Newbie through Database Sensei) with progress persisted on-device via `AppStorage`.
-- Session statistics including accuracy and streak tracking, plus a failure hand-off that forwards the missed quest into the AI Tutor for a targeted explanation.
+1. Choose **INNER**. Alice and Bob have matching club records. Tap a result to inspect the source rows.
+2. Switch to **LEFT**. Carol appears because her student record is kept even though no club has ID 3.
+3. Switch to **RIGHT**. Chess Club appears because the club with ID 4 has no matching student.
 
-### AI Tutor
-- A chat-based SQL tutor that is context-aware: it knows which JOIN the user is currently exploring and can reference the quest the user most recently failed.
-- Works out of the box with a built-in, offline simulated response engine covering the most common JOIN questions, so no API key is required for a demo.
-- Optionally connects to the Anthropic Claude API when a personal API key is supplied in-app, for open-ended, dynamically generated answers.
-- Quick-start suggestion chips for common questions (for example, INNER JOIN analogies, LEFT vs. RIGHT JOIN, or generating a custom practice scenario).
+Open **Show SQL** on a narrow screen or look beside the diagram on a wider one. Copy the query to study it elsewhere.
 
-### Adaptive interface
-- `NavigationSplitView` sidebar layout on iPad (regular width) and a `TabView` layout on iPhone (compact width), driven by the same shared view models.
-
-## Tech stack
-
-- Swift 6
-- SwiftUI (iOS 16.0+, iPad and iPhone)
-- Swift Playground App package format (`.swiftpm`), buildable and runnable directly in Xcode or Swift Playgrounds
-- `URLSession` for the optional live Anthropic API integration
-- No third-party dependencies
-
-## Project structure
-
-```
-SQLQuest.swiftpm/
-├── Package.swift              App package manifest (iOS app target configuration)
-├── MyApp.swift                App entry point
-├── MainView.swift             Adaptive root view, Explore Joins and 3-Table Joins screens
-├── DataModels.swift           JoinType, table/row models, quest difficulty, and app navigation enums
-├── DesignSystem.swift         Shared typography, spacing, radius, and color tokens
-├── JoinViewModel.swift        Two-table JOIN computation and natural-language query parsing
-├── JoinSelectorView.swift     JOIN type picker control
-├── VennCricle.swift           Two-circle Venn diagram component
-├── DataFlowOverlay.swift      Animated data flow visualization over the Venn diagram
-├── RawDataView.swift          Source table inspector sheet
-├── MultiTableViewModel.swift  Three-table JOIN pipeline logic and SQL generation
-├── ThreeWayVennView.swift     Three-circle Venn diagram component
-├── QuestModel.swift           Quest data model and the full 28-quest question bank
-├── QuestViewModel.swift       Quest state machine, timer, scoring, and submission logic
-├── QuestView.swift            Quest hub, challenge, feedback, and summary screens
-├── GameProgressViewModel.swift XP, leveling, streaks, and persisted quest completion
-├── AITutorViewModel.swift     Chat state, simulated tutor responses, and Anthropic API calls
-├── AITutorView.swift          AI Tutor chat interface
-└── AppIcon.png                App icon asset
+```sql
+SELECT Students.id, Students.name,
+       Clubs.club_name
+FROM Students
+LEFT JOIN Clubs
+ON Students.id = Clubs.id;
 ```
 
-## Getting started
+The example tables deliberately share an ID for matching records. **View data** lets you inspect both tables. The plain-English selector recognizes phrases such as `all students`, `all clubs`, and `only matched`. It uses local keyword matching.
 
-1. Open `SQLQuest.swiftpm` in Xcode 15 or later, or in the Swift Playgrounds app on iPad or Mac.
-2. Select an iOS or iPadOS simulator (or a connected device) running iOS 16.0 or later.
-3. Build and run.
+## Three-table joins, Practice and Tutor
 
-The AI Tutor works without any configuration using its built-in simulated responses. To use live Claude-generated answers instead, enter a personal Anthropic API key in the AI Tutor tab; the key is used only for local API calls and is not bundled with the app.
+![Dark appearance preview showing a LEFT then INNER join, the Ghost Clubs quest, and an offline Tutor explanation of RIGHT JOIN.](docs/images/practice.png)
+
+**3-Table Joins** connects `Students` to `Enrollments`, then joins that result to `Courses`. Each step has its own selector. Try **LEFT** followed by **INNER**. Expand **Intermediate result** to find Carol among four rows. The second join removes her, leaving three rows. Alice still appears twice because she enrolled in two courses.
+
+**Practice** has five difficulty levels and four question formats.
+
+| Format | What you do |
+| --- | --- |
+| Multiple Choice | Pick the join that meets a reporting requirement. |
+| SQL Builder | Fill in the missing join in a query. |
+| Reverse Engineer | Infer the join from a result table. |
+| Sequence Order | Arrange SQL clauses into an executable statement. |
+
+A correct answer earns 100 XP. A hint costs 20 XP from that award. Answer with more than half the time left for 30 extra XP. The streak counts consecutive correct answers. After a mistake, choose **Ask Tutor to explain** to review the question or **Try again** to repeat it.
+
+**Tutor** starts in offline simulation mode. It uses prepared explanations and practice scenarios. No account, network connection or API key is required for the built-in lessons.
+
+## Run locally
+
+Use a Mac with an iOS SDK and a Swift 6 capable version of Xcode, or a compatible version of Swift Playgrounds. The app has no third-party package dependencies.
+
+```sh
+git clone https://github.com/gustisuryaa/SQLQuest.git
+cd SQLQuest
+open -a Xcode SQLQuest.swiftpm
+```
+
+In Xcode, select an iPhone or iPad simulator running iOS 16 or later and press **⌘R**. For a physical device, select your own signing team if prompted. In Swift Playgrounds, open the [app package](SQLQuest.swiftpm) and choose **Run**.
+
+The interface uses tabs in compact widths and a sidebar in regular widths. Large accessibility text switches result tables to labeled fields. The diagrams include VoiceOver descriptions and respect Reduce Motion.
+
+## Data and privacy
+
+- **Progress** uses local `AppStorage` for XP, streak and completed quest IDs. **Practice → Settings → Reset progress** asks for confirmation before erasing these values.
+- **Upgrading** preserves XP and streak. Older builds saved random completion IDs without a question mapping. Those IDs remain stored until reset, but cannot be matched reliably to individual quests. New completions use stable IDs.
+- **Optional live tutoring** is available under **Tutor → … → Configure API key**. The key stays in memory for the session. Live requests send your question, conversation history and learning context to Anthropic. Clear the chat before enabling the API to keep earlier offline messages private. Select **Use offline simulation** to remove the key from the session. Never commit an API key.
+
+## Verification
+
+On macOS with Swift 6 and SQLite 3.39 or newer, run the following from the repository root.
+
+```sh
+sh verify.sh
+```
+
+The [verification suite](verify.swift) compares the Swift results for all 12 JOIN combinations against an in-memory SQLite database. It also exercises all 28 quests, answer ordering, scoring, persistence, pause and timeout behavior, late submissions, reset and offline tutoring. Tests use an isolated preferences suite and do not call the live API.
+
+For manual checks, try compact and regular widths, iPad Split View, dark mode, large text, VoiceOver and Reduce Motion. Switch tabs during a timed question, review a missed quest in Tutor, and relaunch after completing a quest to verify progress.
+
+## Source guide
+
+| Area | Entry points |
+| --- | --- |
+| App and navigation | [MyApp](SQLQuest.swiftpm/MyApp.swift), [MainView](SQLQuest.swiftpm/MainView.swift) |
+| Shared UI and tables | [DesignSystem](SQLQuest.swiftpm/DesignSystem.swift), [DataModels](SQLQuest.swiftpm/DataModels.swift) |
+| Join logic | [JoinViewModel](SQLQuest.swiftpm/JoinViewModel.swift), [MultiTableViewModel](SQLQuest.swiftpm/MultiTableViewModel.swift) |
+| Visualization | [ExplorationView](SQLQuest.swiftpm/ExplorationView.swift), [VennDiagramView](SQLQuest.swiftpm/VennDiagramView.swift), [ThreeWayVennView](SQLQuest.swiftpm/ThreeWayVennView.swift), [DataFlowOverlay](SQLQuest.swiftpm/DataFlowOverlay.swift) |
+| Practice | [Question bank](SQLQuest.swiftpm/QuestModel.swift), [QuestView](SQLQuest.swiftpm/QuestView.swift), [QuestChallengeView](SQLQuest.swiftpm/QuestChallengeView.swift), [QuestViewModel](SQLQuest.swiftpm/QuestViewModel.swift), [GameProgressViewModel](SQLQuest.swiftpm/GameProgressViewModel.swift) |
+| Tutor | [AITutorView](SQLQuest.swiftpm/AITutorView.swift), [AITutorViewModel](SQLQuest.swiftpm/AITutorViewModel.swift) |
 
 ## License
 
-No license file is currently included in this repository.
+This repository does not currently include a license file.

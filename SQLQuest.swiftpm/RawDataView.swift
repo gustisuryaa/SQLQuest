@@ -1,90 +1,52 @@
 import SwiftUI
 
-// MARK: - RawDataView
-// Displays the raw source tables so users understand the underlying data
-// before exploring how JOINs combine them.
-
 struct RawDataView: View {
-    @ObservedObject var viewModel: JoinViewModel
-    @Environment(\.dismiss) var dismiss
+    @ObservedObject var model: JoinViewModel
+    @Binding var key: Int?
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             List {
-                // Table A — Students
-                Section {
-                    HStack {
-                        Text("id")
-                            .font(.system(.caption, design: .monospaced).weight(.bold))
-                            .foregroundColor(.blue).frame(width: 40, alignment: .leading)
-                        Text("name")
-                            .font(.system(.caption, design: .monospaced).weight(.bold))
-                            .foregroundColor(.blue)
+                Section("Students · id / name") {
+                    ForEach(model.students) { student in
+                        source(student.id, student.name, DS.student)
                     }
-                    .listRowBackground(Color.blue.opacity(0.06))
-
-                    ForEach(viewModel.students) { student in
-                        HStack {
-                            Text("\(student.id)")
-                                .font(.system(.body, design: .monospaced))
-                                .foregroundColor(.secondary).frame(width: 40, alignment: .leading)
-                            Text(student.name).font(.body.weight(.semibold))
-                        }
-                    }
-                } header: {
-                    Label("Table A: Students", systemImage: "person.2.fill")
-                        .font(.subheadline.weight(.bold)).foregroundColor(.blue).textCase(nil)
                 }
-
-                // Table B — Clubs
-                Section {
-                    HStack {
-                        Text("id")
-                            .font(.system(.caption, design: .monospaced).weight(.bold))
-                            .foregroundColor(.orange).frame(width: 40, alignment: .leading)
-                        Text("club_name")
-                            .font(.system(.caption, design: .monospaced).weight(.bold))
-                            .foregroundColor(.orange)
+                Section("Clubs · id / club_name") {
+                    ForEach(model.clubs) { club in
+                        source(club.id, club.clubName, DS.club)
                     }
-                    .listRowBackground(Color.orange.opacity(0.06))
-
-                    ForEach(viewModel.clubs) { club in
-                        HStack {
-                            Text("\(club.id)")
-                                .font(.system(.body, design: .monospaced))
-                                .foregroundColor(.secondary).frame(width: 40, alignment: .leading)
-                            Text(club.clubName).font(.body.weight(.semibold))
-                        }
-                    }
-                } header: {
-                    Label("Table B: Clubs", systemImage: "person.3.fill")
-                        .font(.subheadline.weight(.bold)).foregroundColor(.orange).textCase(nil)
                 }
-
-                // Schema note
-                Section {
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: "key.fill").foregroundColor(.purple).font(.callout)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Join Key").font(.subheadline.weight(.bold))
-                            Text("Students.id is matched against Clubs.id. Rows sharing the same value are a \"match\".")
-                                .font(.caption).foregroundColor(.secondary)
-                        }
+                Section("Students.id = Clubs.id") {
+                    if let key {
+                        let student = model.students.first { $0.id == key }
+                        let club = model.clubs.first { $0.id == key }
+                        Text("\(student?.name ?? "No student") → \(club?.clubName ?? "No club")")
+                        Text(model.joinResults.contains { $0.id == key }
+                             ? "Included by \(model.selectedJoin.rawValue)." : "Excluded by \(model.selectedJoin.rawValue).")
+                    } else {
+                        Text("Tap a row to find the same ID in the other table.")
                     }
-                    .padding(.vertical, 4)
-                } header: {
-                    Label("Schema", systemImage: "info.circle")
-                        .font(.subheadline.weight(.bold)).textCase(nil)
                 }
             }
-            .listStyle(.insetGrouped)
-            .navigationTitle("Source Tables")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.font(.body.weight(.semibold))
-                }
-            }
+            .navigationTitle("Source data")
+            .toolbar { Button("Done") { dismiss() } }
         }
+    }
+
+    private func source(_ id: Int, _ name: String, _ color: Color) -> some View {
+        Button { key = id } label: {
+            HStack {
+                Image(systemName: "tablecells").foregroundColor(color).accessibilityHidden(true)
+                Text(String(id)).monospacedDigit()
+                Text(name)
+                Spacer()
+                if key == id { Image(systemName: "checkmark") }
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(key == id ? .isSelected : [])
     }
 }

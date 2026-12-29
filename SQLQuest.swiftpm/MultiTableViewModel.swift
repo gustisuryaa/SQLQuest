@@ -52,7 +52,8 @@ final class MultiTableViewModel: ObservableObject {
 
     var generatedSQL: String {
         """
-        SELECT s.name, e.course_id, c.title
+        SELECT s.id AS student_id, s.name AS student_name,
+               c.id AS course_id, c.title AS course_title
         FROM Students s
         \(joinAB.rawValue) Enrollments e
           ON s.id = e.student_id
@@ -65,8 +66,7 @@ final class MultiTableViewModel: ObservableObject {
     // Phase 1: Join Students ↔ Enrollments
     // Phase 2: Join result ↔ Courses
 
-    var joinResults: [DynamicRow] {
-        let columns = ["student_id", "student_name", "course_id", "course_title"]
+    var intermediate: [(studentId: String, studentName: String, courseId: String)] {
 
         // --- Phase 1: Students ↔ Enrollments ---
         var phase1: [(studentId: String, studentName: String, courseId: String)] = []
@@ -99,9 +99,15 @@ final class MultiTableViewModel: ObservableObject {
                 let sMatch = students.rows.first(where: { $0.cells["id"] == sid })
                 phase1.append((sMatch?.cells["id"] ?? "NULL", sMatch?.cells["name"] ?? "NULL", cid))
             }
-            // Also include enrollments whose student has no match (shouldn't happen with FK but safe)
+
         }
 
+        return phase1
+    }
+
+    var joinResults: [DynamicRow] {
+        let columns = ["student_id", "student_name", "course_id", "course_title"]
+        let phase1 = intermediate
         // --- Phase 2: Phase1 result ↔ Courses ---
         var final: [DynamicRow] = []
 
@@ -123,7 +129,7 @@ final class MultiTableViewModel: ObservableObject {
                 final.append(DynamicRow(columns: columns, values: [
                     "student_id":    row.studentId,
                     "student_name":  row.studentName,
-                    "course_id":     row.courseId,
+                    "course_id":     course?.cells["id"] ?? "NULL",
                     "course_title":  course?.cells["title"] ?? "NULL"
                 ]))
             }
@@ -157,18 +163,14 @@ final class MultiTableViewModel: ObservableObject {
     // MARK: - Insight text
 
     var insightText: String {
-        let count = joinResults.count
-        let nullCount = joinResults.filter { $0.values.values.contains("NULL") }.count
-
-        switch (joinAB, joinBC) {
-        case (.inner, .inner):
-            return "\(count) rows — only fully matched records across all 3 tables."
-        case (.left, .left):
-            return "\(count) rows (\(nullCount) with NULLs) — all students preserved, missing data filled as NULL."
-        case (.left, .inner):
-            return "\(count) rows — all students shown, but only those enrolled in an existing course."
-        default:
-            return "\(count) rows returned with current JOIN configuration."
+        if joinBC == .right {
+            return "Course 103 stays even without an enrollment. Its student fields are NULL."
         }
+        if joinAB == .left {
+            return joinBC == .inner
+                ? "Carol survives step 1. The second INNER JOIN removes her because she has no course."
+                : "Carol stays through both steps. Her course fields are NULL."
+        }
+        return "Alice appears twice because she enrolled in two courses. Carol has no enrollment and drops out in step 1."
     }
 }

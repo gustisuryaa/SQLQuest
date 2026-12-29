@@ -15,7 +15,6 @@ struct ChatMessage: Identifiable {
 struct AIContext {
     var activeJoin       : JoinType? = nil
     var lastFailedQuest  : Quest?    = nil
-    var activeTab        : AppSection = .exploration
 }
 
 // MARK: - AITutorViewModel
@@ -30,7 +29,11 @@ final class AITutorViewModel: ObservableObject {
     @Published var showKeyEntry: Bool  = false
 
     // Context injected from parent views
-    var context: AIContext = AIContext()
+    @Published var context: AIContext = AIContext()
+
+    private var pendingReview: Quest?
+    private var scenarioIndex = 0
+    private var pendingScenario: (answer: JoinType, reason: String)?
 
     // MARK: - System Prompt
 
@@ -40,7 +43,7 @@ final class AITutorViewModel: ObservableObject {
             ctx += " The user is currently exploring \(join.rawValue) in the Exploration tab."
         }
         if let quest = context.lastFailedQuest {
-            ctx += " The user just failed the quest titled '\(quest.title)' which required a \(quest.correctJoin.rawValue). Their misconception likely involves: \(quest.hint)"
+            ctx += " The user just failed the quest titled '\(quest.title)' which required a \(quest.correctJoin.rawValue). Scenario: \(quest.scenario) Hint: \(quest.hint)"
         }
         return """
         You are SQLQuest AI, an expert SQL tutor embedded inside a visual, gamified iOS learning app called SQLQuest.
@@ -50,9 +53,9 @@ final class AITutorViewModel: ObservableObject {
         Guidelines:
         - Keep responses SHORT (2-4 sentences max for simple questions, up to 8 for complex ones).
         - Use analogies and real-world metaphors to explain abstract JOIN behavior.
-        - When relevant, embed a tiny SQL snippet inside backticks.
+        - When relevant, use a fenced sql code block for SQL examples.
         - If the user failed a quest, proactively explain their misconception and guide them toward the right mental model.
-        - If asked to generate a custom scenario, produce a SHORT real-world problem description + the ideal JOIN type with a one-line explanation.
+        - If asked to generate a custom scenario, give a short real-world problem with explicit table order. Wait for an attempted answer before explaining the solution.
         - Never reveal quest answers directly — guide with Socratic questions.
         - Be encouraging, not condescending. Treat the user as a capable beginner.
         """
@@ -73,7 +76,7 @@ final class AITutorViewModel: ObservableObject {
 
     func send() {
         let text = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !isLoading, !text.isEmpty else { return }
         inputText = ""
 
         let userMsg = ChatMessage(role: "user", content: text)
@@ -89,27 +92,49 @@ final class AITutorViewModel: ObservableObject {
                 await callAnthropicAPI(userMessage: text)
             }
             isLoading = false
+            if let review = pendingReview {
+                pendingReview = nil
+                explainFailedQuest(review)
+            }
         }
     }
 
+    func clearChat() {
+        messages.removeAll()
+        context.lastFailedQuest = nil
+        pendingScenario = nil
+    }
+
+    func retry() {
+        guard !isLoading, messages.last?.isError == true,
+              let question = messages.dropLast().last, question.role == "user" else { return }
+        messages.removeLast(2)
+        sendSuggestion(question.content)
+    }
+
     func sendSuggestion(_ prompt: String) {
+        guard !isLoading else { return }
+        let draft = inputText
         inputText = prompt
         send()
+        inputText = draft
     }
 
     // MARK: - Context-Aware Quick Actions
 
     func explainFailedQuest(_ quest: Quest) {
+        if isLoading {
+            pendingReview = quest
+            return
+        }
+        pendingScenario = nil
         context.lastFailedQuest = quest
-        let prompt = "I just failed the quest '\(quest.title)'. The correct answer was \(quest.correctJoin.rawValue) but I got it wrong. Can you explain why that was the right JOIN and what my likely misconception was?"
-        inputText = prompt
-        send()
+        sendSuggestion("I got “" + quest.title + "” wrong. Can you explain the reasoning?")
     }
 
     func generateCustomScenario() {
         let prompt = "Generate a fresh, original real-world scenario where I need to decide between INNER JOIN, LEFT JOIN, or RIGHT JOIN. Don't reveal the answer — let me figure it out."
-        inputText = prompt
-        send()
+        sendSuggestion(prompt)
     }
 
     // MARK: - Anthropic API Call
@@ -140,9 +165,9 @@ final class AITutorViewModel: ObservableObject {
             let (data, response) = try await URLSession.shared.data(for: request)
 
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-                let errBody = String(data: data, encoding: .utf8) ?? "Unknown error"
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 messages.append(ChatMessage(role: "assistant",
-                    content: "API Error — check your key. Details: \(errBody)", isError: true))
+                    content: "Request failed (\(status)). Check the API key and service availability.", isError: true))
                 return
             }
 
@@ -151,6 +176,8 @@ final class AITutorViewModel: ObservableObject {
                let firstBlock = content.first,
                let text       = firstBlock["text"] as? String {
                 messages.append(ChatMessage(role: "assistant", content: text))
+            } else {
+                messages.append(ChatMessage(role: "assistant", content: "No readable answer. Please retry.", isError: true))
             }
         } catch {
             messages.append(ChatMessage(role: "assistant",
@@ -164,31 +191,52 @@ final class AITutorViewModel: ObservableObject {
     private func simulateResponse(to input: String) -> String {
         let q = input.lowercased()
 
-        if q.contains("inner join") || q.contains("inner") && q.contains("analogy") {
-            return "Think of INNER JOIN like a guest list for a VIP event. Only people whose names appear on BOTH the venue's list AND the organizer's list get in. Anyone on just one list gets turned away. In SQL: `SELECT * FROM A INNER JOIN B ON A.id = B.id` — only matched rows survive."
-        }
-        if q.contains("left") && q.contains("right") {
-            return "LEFT JOIN says 'keep EVERYONE from the left table, bring in right-table data where it matches.' RIGHT JOIN says the opposite. The key insight: NULL values always appear on the OPTIONAL side. Left JOIN → NULLs in right columns. Right JOIN → NULLs in left columns."
-        }
-        if q.contains("null") {
-            return "A NULL in a JOIN result is a flag that says 'no matching record existed on this side.' It's not an error — it's data. A LEFT JOIN on Students-Clubs with Carol having no club will show `Carol | NULL` — telling you exactly who isn't assigned yet."
+        if let quest = context.lastFailedQuest, q.contains("wrong") || q.contains("mistake") || q.contains("fail") {
+            return quest.explanation + "\n\n" + quest.hint
         }
         if q.contains("scenario") || q.contains("generate") {
-            return "Scenario: An e-commerce company has an `Orders` table and a `Products` table. They want a report showing every order, including the product details if the product record still exists — but also preserving orders whose product was deleted from the catalogue. Which JOIN would you use, and why?"
+            let scenarios: [(String, JoinType, String)] = [
+                ("Orders is on the left and Products on the right. Keep all orders, even when the product was deleted.",
+                 .left, "Orders is the left table, and every order must stay."),
+                ("Join Tickets to Events in that order. Include every event, even one with no tickets sold.",
+                 .right, "Events is on the right. A RIGHT JOIN preserves unsold events."),
+                ("Join Authors to Books. Only include pairs where the author ID matches.",
+                 .inner, "Only matched author and book pairs belong in this report.")
+            ]
+            let (problem, answer, reason) = scenarios[scenarioIndex]
+            pendingScenario = (answer, reason)
+            scenarioIndex = (scenarioIndex + 1) % scenarios.count
+            return problem + " Which JOIN would you choose?"
         }
-        if q.contains("fail") || q.contains("wrong") || q.contains("mistake") {
-            if let quest = context.lastFailedQuest {
-                return "In '\(quest.title)', the key clue was: \"\(quest.hint)\". The most common mistake is confusing which table should be the 'anchor.' Ask yourself: which table's rows must ALWAYS appear in the result, even without a match? That table determines your JOIN direction."
-            }
-            return "The most common JOIN mistake is confusing the ANCHOR table. Ask: which table's rows absolutely must appear, even if the other table has no match? That table belongs on the LEFT of a LEFT JOIN."
+        let words = q.split { !$0.isLetter }.joined(separator: " ")
+        if let scenario = pendingScenario, let choice = JoinType.allCases.first(where: {
+            words == $0.rawValue.lowercased() || words + " join" == $0.rawValue.lowercased()
+        }) {
+            pendingScenario = nil
+            let verdict = choice == scenario.answer ? "Correct." : "Use " + scenario.answer.rawValue + "."
+            return verdict + " " + scenario.reason
         }
         if q.contains("3") || q.contains("three") || q.contains("chain") || q.contains("pipeline") {
-            return "3-table JOINs chain left-to-right: `A JOIN B ON ... JOIN C ON ...`. Think of it as a pipeline — the result of A+B becomes the new 'left table' for joining with C. Each junction can have its own JOIN type independently. Try the Advanced tab in SQLQuest to see this visually!"
+            return "Join Students to Enrollments first. Alice appears twice because she has two enrollments. A LEFT JOIN also keeps Carol. An INNER JOIN with Courses then drops Carol because her course ID is NULL."
         }
+        if q.contains("inner join") || q.contains("inner") && q.contains("analogy") {
+            return "Think of INNER JOIN like a guest list for a VIP event. Only people whose names appear on BOTH the venue's list AND the organizer's list get in. Anyone on just one list gets turned away. Only matched rows survive.\n```sql\nSELECT * FROM A\nINNER JOIN B ON A.id = B.id;\n```"
+        }
+        if q.contains("left") && q.contains("right") {
+            return "LEFT JOIN says 'keep EVERYONE from the left table, bring in right-table data where it matches.' RIGHT JOIN says the opposite. The key insight: For unmatched rows, the missing side is filled with NULL. Left JOIN → NULLs in right columns. Right JOIN → NULLs in left columns."
+        }
+        if q.contains("null") {
+            return "NULL can come from the original data or from a missing match. A LEFT JOIN on Students-Clubs with Carol having no club will show `Carol | NULL` — telling you exactly who isn't assigned yet."
+        }
+        if q.contains("left") { return "LEFT JOIN keeps Carol even without a club. Her club field becomes NULL." }
+        if q.contains("right") { return "RIGHT JOIN keeps Chess Club even without a matching student. Its student fields become NULL." }
         if q.contains("difference") || q.contains("when to use") {
             return "Quick rule of thumb: INNER = 'I only want fully matched pairs.' LEFT = 'I need every row from my main table, optionally enriched by the second.' RIGHT = 'I need every row from my secondary table, optionally enriched by the first.' When in doubt, LEFT JOIN is the most commonly needed in real-world reporting."
         }
 
-        return "Great question! SQL JOINs are fundamentally about combining rows from two tables based on a shared key. The JOIN type you choose determines what happens when a row has no match on the other side. Would you like me to walk through a specific scenario, or explain a particular JOIN type in depth?"
+        if let join = context.activeJoin {
+            return "Explore currently uses " + join.rawValue + ". " + join.sqlDescription + " Try asking about NULL or comparing LEFT and RIGHT."
+        }
+        return "Try asking about INNER JOIN, NULL, or how LEFT and RIGHT differ."
     }
 }

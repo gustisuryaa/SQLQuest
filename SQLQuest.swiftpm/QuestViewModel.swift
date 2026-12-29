@@ -39,6 +39,8 @@ final class QuestViewModel: ObservableObject {
     // MARK: - Timer
     @Published var timeRemaining: Double = 60.0
     private var timerTask: Task<Void, Never>?
+    private var deadline: TimeInterval?
+    private weak var progress: GameProgressViewModel?
 
     // MARK: - Data
     let quests = questData
@@ -71,6 +73,8 @@ final class QuestViewModel: ObservableObject {
     // MARK: - Actions
 
     func startQuest(at index: Int) {
+        guard quests.indices.contains(index) else { return }
+        stopTimer()
         currentQuestIndex = index
         selectedToken     = nil
         arrangedIndices   = []
@@ -83,7 +87,8 @@ final class QuestViewModel: ObservableObject {
     }
 
     func revealHint() {
-        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+        guard currentPhase == .challenge, !showHint else { return }
+        withAnimation(.easeInOut(duration: 0.2)) {
             showHint  = true
             hintsUsed += 1
         }
@@ -92,14 +97,14 @@ final class QuestViewModel: ObservableObject {
     // MARK: Sequence Order mechanic actions
 
     func appendToSequence(index: Int) {
-        guard !arrangedIndices.contains(index) else { return }
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+        guard currentPhase == .challenge, currentQuest?.sqlClauses?.indices.contains(index) == true, !arrangedIndices.contains(index) else { return }
+        withAnimation(.easeInOut(duration: 0.2)) {
             arrangedIndices.append(index)
         }
     }
 
     func removeFromSequence(index: Int) {
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+        withAnimation(.easeInOut(duration: 0.2)) {
             arrangedIndices.removeAll { $0 == index }
         }
     }
@@ -111,9 +116,10 @@ final class QuestViewModel: ObservableObject {
     // MARK: Submission
 
     func submitAnswer(progressVM: GameProgressViewModel) {
-        guard let quest = currentQuest else { return }
+        guard currentPhase == .challenge, canSubmit, let quest = currentQuest else { return }
 
         stopTimer()
+        guard currentPhase == .challenge else { return }
 
         switch quest.mechanic {
         case .multipleChoice, .sqlBuilder, .reverseEngineer:
@@ -138,7 +144,7 @@ final class QuestViewModel: ObservableObject {
             progressVM.penalizeWrongAnswer()
         }
 
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) {
+        withAnimation(.easeInOut(duration: 0.2)) {
             currentPhase = .feedback
         }
     }
@@ -151,7 +157,8 @@ final class QuestViewModel: ObservableObject {
         }
     }
 
-    func nextQuest(progressVM: GameProgressViewModel) {
+    func nextQuest() {
+        guard currentPhase == .feedback else { return }
         let next = currentQuestIndex + 1
         if next < quests.count {
             startQuest(at: next)
@@ -170,27 +177,35 @@ final class QuestViewModel: ObservableObject {
 
     // MARK: - Timer
 
-    private func startTimer() {
-        stopTimer()
+    func startTimer(progress: GameProgressViewModel? = nil) {
+        if let progress { self.progress = progress }
+        guard currentPhase == .challenge, deadline == nil else { return }
+        deadline = ProcessInfo.processInfo.systemUptime + timeRemaining
         timerTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            while !Task.isCancelled && self.timeRemaining > 0 {
-                try? await Task.sleep(nanoseconds: 100_000_000)
-                guard !Task.isCancelled else { break }
-                self.timeRemaining = max(0, self.timeRemaining - 0.1)
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                guard let self, self.deadline != nil else { return }
+                self.refreshTime()
             }
-            if !Task.isCancelled && self.timeRemaining <= 0 && self.currentPhase == .challenge {
-                self.handleTimeout()
-            }
+        }
+    }
+
+    private func refreshTime() {
+        guard let deadline else { return }
+        timeRemaining = max(0, deadline - ProcessInfo.processInfo.systemUptime)
+        if timeRemaining == 0 {
+            self.deadline = nil
+            handleTimeout()
         }
     }
 
     private func handleTimeout() {
         guard currentPhase == .challenge else { return }
+        progress?.penalizeWrongAnswer()
         isCorrect       = false
         xpEarned        = 0
         questsAttempted += 1
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) {
+        withAnimation(.easeInOut(duration: 0.2)) {
             currentPhase = .feedback
         }
     }
@@ -198,5 +213,7 @@ final class QuestViewModel: ObservableObject {
     func stopTimer() {
         timerTask?.cancel()
         timerTask = nil
+        refreshTime()
+        deadline = nil
     }
 }

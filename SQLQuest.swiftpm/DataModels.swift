@@ -8,24 +8,6 @@ enum JoinType: String, CaseIterable {
     case left  = "LEFT JOIN"
     case right = "RIGHT JOIN"
 
-    var label: String { rawValue }
-
-    var icon: String {
-        switch self {
-        case .inner: return "smallcircle.filled.circle.fill"
-        case .left:  return "circle.lefthalf.filled"
-        case .right: return "circle.righthalf.filled"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .inner: return .purple
-        case .left:  return .blue
-        case .right: return .orange
-        }
-    }
-
     var sqlDescription: String {
         switch self {
         case .inner: return "Returns only rows where both tables have a matching record."
@@ -47,11 +29,21 @@ struct Club: Identifiable {
     let clubName: String
 }
 
-struct JoinedResult: Identifiable {
-    let id         = UUID()
-    let studentId  : String
-    let studentName: String
-    let clubName   : String
+struct JoinedResult: Identifiable, Equatable {
+    let id: Int
+    let student: String?
+    let club: String?
+
+    var studentId: String { student == nil ? "NULL" : String(id) }
+    var studentName: String { student ?? "NULL" }
+    var clubName: String { club ?? "NULL" }
+    var matched: Bool { student != nil && club != nil }
+
+    var explanation: String {
+        if student == nil { return "RIGHT JOIN keeps \(clubName) even without a matching student." }
+        if club == nil { return "LEFT JOIN keeps \(studentName) even without a matching club." }
+        return "Both tables have ID \(id). Tap a result to inspect its source."
+    }
 }
 
 // MARK: - Generic Multi-Table Models (Advanced Exploration)
@@ -82,7 +74,7 @@ struct DBTable: Identifiable {
 
 // Dynamic result row for multi-table joins
 struct DynamicRow: Identifiable {
-    let id      = UUID()
+    var id: String { [values["student_id"], values["course_id"]].compactMap { $0 }.joined(separator: "/") }
     let columns : [String]          // ordered column names
     let values  : [String: String]  // value or "NULL"
 }
@@ -97,26 +89,6 @@ enum QuestDifficulty: String, CaseIterable, Identifiable {
     case expert  = "SQL Expert"
 
     var id: Self { self }
-
-    var color: Color {
-        switch self {
-        case .newbie: return .green
-        case .easy:   return .teal
-        case .medium: return .blue
-        case .hard:   return .orange
-        case .expert: return .purple
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .newbie: return "leaf.fill"
-        case .easy:   return "star.fill"
-        case .medium: return "flame.fill"
-        case .hard:   return "bolt.fill"
-        case .expert: return "crown.fill"
-        }
-    }
 
     var timeLimit: Double {
         switch self {
@@ -141,35 +113,18 @@ enum QuestMechanic: String {
 enum AppSection: String, CaseIterable, Identifiable {
     case exploration    = "Explore Joins"
     case advanced       = "3-Table Joins"
-    case quest          = "Quest Mode"
-    case ai             = "AI Tutor"
+    case quest          = "Practice"
+    case ai             = "Tutor"
 
     var id: Self { self }
 
     var icon: String {
         switch self {
-        case .exploration: return "circle.lefthalf.filled.righthalf.striped.horizontal"
+        case .exploration: return "circle.lefthalf.filled"
         case .advanced:    return "circles.hexagongrid.fill"
         case .quest:       return "gamecontroller.fill"
-        case .ai:          return "sparkles"
+        case .ai:          return "bubble.left"
         }
     }
 
-    var subtitle: String {
-        switch self {
-        case .exploration: return "Visualize SQL Joins interactively"
-        case .advanced:    return "Explore 3-way joins & pipelines"
-        case .quest:       return "Challenge your knowledge"
-        case .ai:          return "Learn with your personal SQL tutor"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .exploration: return .blue
-        case .advanced:    return .teal
-        case .quest:       return .orange
-        case .ai:          return .purple
-        }
-    }
 }
