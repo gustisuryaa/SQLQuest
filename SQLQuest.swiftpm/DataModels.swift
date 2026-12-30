@@ -111,8 +111,8 @@ enum QuestMechanic: String {
 // MARK: - App Navigation
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case exploration    = "Explore Joins"
-    case advanced       = "3-Table Joins"
+    case exploration    = "Explore"
+    case advanced       = "3 Tables"
     case quest          = "Practice"
     case ai             = "Tutor"
 
@@ -120,9 +120,9 @@ enum AppSection: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
-        case .exploration: return "circle.lefthalf.filled"
-        case .advanced:    return "circles.hexagongrid.fill"
-        case .quest:       return "gamecontroller.fill"
+        case .exploration: return "safari"
+        case .advanced:    return "cube"
+        case .quest:       return "star"
         case .ai:          return "bubble.left"
         }
     }

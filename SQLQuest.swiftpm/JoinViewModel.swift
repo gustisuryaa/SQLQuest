@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor
 final class JoinViewModel: ObservableObject {
 
-    @Published var selectedJoin: JoinType = .inner
+    @Published var selectedJoin: JoinType = .left
 
     @Published var input = ""
     @Published var feedback = ""
@@ -29,7 +29,7 @@ final class JoinViewModel: ObservableObject {
     // MARK: - SQL String
 
     var generatedSQL: String {
-        "SELECT Students.id, Students.name,\n       Clubs.club_name\nFROM Students\n\(selectedJoin.rawValue) Clubs\nON Students.id = Clubs.id;"
+        "SELECT s.id, s.name, c.club_name\nFROM Students s\n\(selectedJoin.rawValue) Clubs c\nON s.id = c.id;"
     }
 
     // MARK: - Join Computation
@@ -54,6 +54,11 @@ final class JoinViewModel: ObservableObject {
                 return JoinedResult(id: club.id, student: student?.name, club: club.clubName)
             }
         }
+    }
+
+    func focusedResult(for key: Int?) -> JoinedResult? {
+        if let key { return joinResults.first { $0.id == key } }
+        return joinResults.first { !$0.matched }
     }
 
     // MARK: - NLP Processing

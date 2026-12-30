@@ -9,7 +9,7 @@ import SwiftUI
 final class MultiTableViewModel: ObservableObject {
 
     // Each junction has its own independently selectable JOIN type
-    @Published var joinAB: JoinType = .inner   // Students ↔ Enrollments
+    @Published var joinAB: JoinType = .left   // Students ↔ Enrollments
     @Published var joinBC: JoinType = .inner   // Enrollments ↔ Courses
 
     // MARK: - Tables
@@ -52,8 +52,10 @@ final class MultiTableViewModel: ObservableObject {
 
     var generatedSQL: String {
         """
-        SELECT s.id AS student_id, s.name AS student_name,
-               c.id AS course_id, c.title AS course_title
+        SELECT s.id AS student_id,
+               s.name AS student_name,
+               c.id AS course_id,
+               c.title AS course_title
         FROM Students s
         \(joinAB.rawValue) Enrollments e
           ON s.id = e.student_id
@@ -158,6 +160,16 @@ final class MultiTableViewModel: ObservableObject {
         }
 
         return final
+    }
+
+    var carolTrace: [[String]] {
+        let intermediateRow = intermediate.first { $0.studentId == "3" }
+        let finalRow = joinResults.first { $0.values["student_id"] == "3" }
+        return [
+            ["1  " + joinAB.rawValue, intermediateRow.map { "Carol · " + $0.courseId } ?? "No match"],
+            ["2  " + joinBC.rawValue, finalRow.map { "Carol · " + ($0.values["course_title"] ?? "NULL") }
+                ?? (intermediateRow == nil ? "Already excluded" : "No match")]
+        ]
     }
 
     // MARK: - Insight text

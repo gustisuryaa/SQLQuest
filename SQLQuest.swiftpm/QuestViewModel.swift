@@ -16,6 +16,7 @@ final class QuestViewModel: ObservableObject {
 
     // MARK: - Phase
     @Published var currentPhase: QuestPhase = .hub
+    @Published var pendingSwitch: Int?
     @Published var currentQuestIndex: Int   = 0
 
     // MARK: - Multiple Choice / SQL Builder state
@@ -72,9 +73,16 @@ final class QuestViewModel: ObservableObject {
 
     // MARK: - Actions
 
+    func requestSwitch(to index: Int) {
+        guard currentPhase == .challenge, quests.indices.contains(index), index != currentQuestIndex else { return }
+        stopTimer()
+        if currentPhase == .challenge { pendingSwitch = index }
+    }
+
     func startQuest(at index: Int) {
         guard quests.indices.contains(index) else { return }
         stopTimer()
+        pendingSwitch = nil
         currentQuestIndex = index
         selectedToken     = nil
         arrangedIndices   = []
@@ -169,6 +177,7 @@ final class QuestViewModel: ObservableObject {
 
     func returnToHub() {
         stopTimer()
+        pendingSwitch = nil
         sessionXP       = 0
         questsAttempted = 0
         questsCorrect   = 0
@@ -179,7 +188,7 @@ final class QuestViewModel: ObservableObject {
 
     func startTimer(progress: GameProgressViewModel? = nil) {
         if let progress { self.progress = progress }
-        guard currentPhase == .challenge, deadline == nil else { return }
+        guard currentPhase == .challenge, pendingSwitch == nil, deadline == nil else { return }
         deadline = ProcessInfo.processInfo.systemUptime + timeRemaining
         timerTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {

@@ -15,39 +15,23 @@ final class GameProgressViewModel: ObservableObject {
         _completedIDsRaw = AppStorage(wrappedValue: "", "sqlquest_completedIDs", store: store)
     }
 
-    // MARK: Level — SF Symbol names instead of emoji
-
-    struct LevelInfo {
-        let title  : String
-        let icon   : String   // SF Symbol name
+    private static let levels: [(xp: Int, title: String)] = [
+        (xp: 0, title: "SQL Newbie"), (100, "JOIN Explorer"), (300, "Query Craftsman"),
+        (600, "Schema Architect"), (1000, "Database Sensei")
+    ]
+    private var currentLevel: Int {
+        Self.levels.lastIndex { totalXP >= $0.xp } ?? 0
     }
-
-    var levelInfo: LevelInfo {
-        switch totalXP {
-        case 0..<100:
-            return LevelInfo(title: "SQL Newbie",        icon: "leaf.fill")
-        case 100..<300:
-            return LevelInfo(title: "JOIN Explorer",     icon: "magnifyingglass")
-        case 300..<600:
-            return LevelInfo(title: "Query Craftsman",   icon: "wrench.and.screwdriver.fill")
-        case 600..<1000:
-            return LevelInfo(title: "Schema Architect",  icon: "building.columns.fill")
-        default:
-            return LevelInfo(title: "Database Sensei",   icon: "crown.fill")
-        }
+    var level: String { Self.levels[currentLevel].title }
+    var levelCaption: String {
+        guard currentLevel + 1 < Self.levels.count else { return "Highest level reached" }
+        let next = Self.levels[currentLevel + 1]
+        return "\(next.xp - totalXP) XP to \(next.title)"
     }
-
-    var level      : String { levelInfo.title }
-
     var levelProgress: Double {
-        let thresholds = [0, 100, 300, 600, 1000, 1500]
-        for i in 0..<thresholds.count - 1 {
-            if totalXP < thresholds[i + 1] {
-                let lo = Double(thresholds[i]);  let hi = Double(thresholds[i + 1])
-                return min((Double(totalXP) - lo) / (hi - lo), 1.0)
-            }
-        }
-        return 1.0
+        guard currentLevel + 1 < Self.levels.count else { return 1 }
+        let start = Self.levels[currentLevel].xp
+        return Double(totalXP - start) / Double(Self.levels[currentLevel + 1].xp - start)
     }
 
     // MARK: Quest Tracking

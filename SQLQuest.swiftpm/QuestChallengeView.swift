@@ -7,17 +7,23 @@ struct QuestChallengeView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
+            VStack(spacing: 14) {
+                HStack {
+                    Text("Quest \(model.currentQuestIndex + 1) of \(model.quests.count)")
+                    Spacer()
+                    let seconds = Int(ceil(model.timeRemaining))
+                    Label(String(format: "%d:%02d", seconds / 60, seconds % 60), systemImage: "timer")
+                        .monospacedDigit().foregroundStyle(.tint)
+                }
                 ProgressView(value: model.timeRemaining, total: quest.difficulty.timeLimit)
                     .tint(model.timeRemaining < 10 ? .orange : .accentColor)
                     .accessibilityHidden(true)
-                Label("\(Int(ceil(model.timeRemaining)))s", systemImage: "timer")
-                    .monospacedDigit().font(.subheadline)
+
             }
-            .padding(.horizontal).frame(maxWidth: 760)
-            Lesson {
+            .padding(.horizontal, DS.gutter).padding(.top, 16).frame(maxWidth: 640)
+            Lesson(maxWidth: 600) {
                 Text("\(quest.difficulty.rawValue) · \(quest.mechanic.rawValue)").foregroundStyle(.secondary)
-                Text(quest.title).font(.title2.bold())
+                Text(quest.title).font(.title.bold())
                 Text(quest.scenario)
                 if quest.mechanic == .sequenceOrder {
                     sequence
@@ -31,7 +37,7 @@ struct QuestChallengeView: View {
                     } else if quest.mechanic == .multipleChoice {
                         Text(quest.tables).font(DS.code).foregroundStyle(.secondary)
                     }
-                    VStack(spacing: 0) {
+                    VStack(spacing: 10) {
                         ForEach(JoinType.allCases, id: \.self) { join in
                             answer(join.rawValue, selected: model.selectedToken == join) { model.selectedToken = join }
                         }
@@ -40,34 +46,41 @@ struct QuestChallengeView: View {
                 if model.showHint {
                     Label(quest.hint, systemImage: "lightbulb")
                 } else {
-                    Button("Show hint (−20 XP)") { model.revealHint() }.frame(minHeight: 44)
+                    Button("Show hint (−20 XP)") { model.revealHint() }
+                        .buttonStyle(.plain).foregroundStyle(.tint).frame(maxWidth: .infinity, minHeight: 44)
                 }
             }
             Button { model.submitAnswer(progressVM: progress) } label: {
-                Text("Check answer").frame(maxWidth: .infinity, minHeight: 32)
+                Text("Check answer").font(.headline).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(model.canSubmit ? Color.accentColor : .secondary, in: Capsule())
+                    .contentShape(Capsule())
             }
-            .buttonStyle(.borderedProminent).disabled(!model.canSubmit)
-            .padding().frame(maxWidth: 760)
+            .buttonStyle(.plain).disabled(!model.canSubmit || model.currentPhase != .challenge)
+            .padding().frame(maxWidth: 640)
         }
-        .navigationTitle("Quest \(model.currentQuestIndex + 1) of \(model.quests.count)")
+        .background(DS.canvas)
         .toolbar { Button("Exit") { model.returnToHub() } }
     }
 
     private func answer(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        VStack(spacing: 0) {
-            Divider()
-            Button(action: action) {
-                HStack(spacing: 12) {
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .foregroundColor(selected ? .accentColor : .secondary)
-                    Text(title).font(DS.code)
-                    Spacer()
-                }
-                .frame(minHeight: 50).contentShape(Rectangle())
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Text(title).font(DS.code.weight(.medium)).multilineTextAlignment(.leading)
+                Spacer()
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.title2).foregroundColor(selected ? .accentColor : .secondary)
             }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(selected ? .isSelected : [])
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .frame(minHeight: 54)
+            .background(selected ? Color.accentColor.opacity(0.1) : DS.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 15))
+            .overlay(RoundedRectangle(cornerRadius: 15)
+                .stroke(selected ? Color.accentColor : Color.secondary.opacity(0.22), lineWidth: selected ? 2 : 1))
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     @ViewBuilder private var sequence: some View {
@@ -76,7 +89,7 @@ struct QuestChallengeView: View {
                 SQLCodeView(sql: model.arrangedIndices.map { clauses[$0] }.joined(separator: "\n"))
             }
             Text("Tap clauses in order. Tap a selected clause to remove it.").font(.subheadline)
-            VStack(spacing: 0) {
+            VStack(spacing: 10) {
                 ForEach(clauses.indices, id: \.self) { index in
                     let placed = model.arrangedIndices.contains(index)
                     answer(clauses[index], selected: placed) {

@@ -36,13 +36,21 @@ struct Verify {
         precondition(sqlite3_exec(db, setup, nil, nil, nil) == SQLITE_OK)
         let two = JoinViewModel()
         let three = MultiTableViewModel()
+        precondition(two.selectedJoin == .left && three.joinAB == .left && three.joinBC == .inner)
         for first in JoinType.allCases {
             two.selectedJoin = first
             precondition(query(db!, two.generatedSQL) == two.joinResults.map { [$0.studentId, $0.studentName, $0.clubName] })
+            precondition(two.focusedResult(for: nil)?.id == (first == .inner ? nil : first == .left ? 3 : 4))
+            for id in 1...4 {
+                precondition(two.focusedResult(for: id)?.id == two.joinResults.first { $0.id == id }?.id)
+            }
             three.joinAB = first
             precondition(three.intermediate.count == (first == .left ? 4 : 3))
             for second in JoinType.allCases {
                 three.joinBC = second
+                let trace = three.carolTrace
+                precondition(trace[0][1] == (first == .left ? "Carol · NULL" : "No match"))
+                precondition(trace[1][1] == (first != .left ? "Already excluded" : second == .left ? "Carol · NULL" : "No match"))
                 let actual = three.joinResults.map { row in row.columns.map { row.values[$0]! } }
                 // SQL has no ORDER BY. Compare the full multiset, including duplicates.
                 let expected = query(db!, three.generatedSQL)
@@ -77,6 +85,15 @@ struct Verify {
         let suite = "SQLQuest.verify." + UUID().uuidString
         let store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
+        for (xp, title, fraction) in [(0, "SQL Newbie", 0.0), (100, "JOIN Explorer", 0.0),
+                                      (420, "Query Craftsman", 0.4), (600, "Schema Architect", 0.0),
+                                      (1000, "Database Sensei", 1.0)] {
+            store.set(xp, forKey: "sqlquest_totalXP")
+            let sample = GameProgressViewModel(store: store)
+            precondition(sample.level == title && sample.levelProgress == fraction)
+            if xp == 420 { precondition(sample.levelCaption == "180 XP to Schema Architect") }
+        }
+        store.set(0, forKey: "sqlquest_totalXP")
         let progress = GameProgressViewModel(store: store)
         practice.startQuest(at: 0)
         practice.selectedToken = questData[0].correctJoin
@@ -86,10 +103,15 @@ struct Verify {
         let reopened = GameProgressViewModel(store: store)
         precondition(reopened.isCompleted(questData[0]) && reopened.totalXP == 130)
         practice.startQuest(at: 1)
-        practice.stopTimer()
+        practice.requestSwitch(to: 1)
+        precondition(practice.pendingSwitch == nil)
+        practice.requestSwitch(to: 2)
+        precondition(practice.pendingSwitch == 2 && practice.currentQuestIndex == 1)
+        practice.startTimer(progress: progress)
         let paused = practice.timeRemaining
         try? await Task.sleep(for: .milliseconds(150))
         precondition(practice.timeRemaining == paused)
+        practice.pendingSwitch = nil
         practice.revealHint()
         practice.revealHint()
         precondition(practice.hintsUsed == 1)
@@ -141,6 +163,15 @@ struct Verify {
         tutor.sendSuggestion("RIGHT JOIN")
         while tutor.isLoading { try? await Task.sleep(for: .milliseconds(50)) }
         precondition(tutor.messages.last!.content.hasPrefix("Correct."))
+        tutor.context.multi = three
+        three.joinAB = .left
+        three.joinBC = .left
+        tutor.sendSuggestion("How do 3-table JOINs work?")
+        while tutor.isLoading { try? await Task.sleep(for: .milliseconds(50)) }
+        precondition(tutor.messages.last!.content.contains(three.insightText))
+        let sentTrace = three.carolTrace
+        three.joinBC = .inner
+        precondition(tutor.messages.last?.trace == sentTrace && sentTrace != three.carolTrace)
         tutor.clearChat()
         precondition(tutor.context.lastFailedQuest == nil && tutor.messages.isEmpty)
         print("Passed: 12 SQL comparisons, parser, 28 quest configurations, XP, persistence, timeout, reset, offline tutor.")

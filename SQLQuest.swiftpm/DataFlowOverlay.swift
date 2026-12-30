@@ -40,6 +40,7 @@ struct JoinParticles: View {
                 }
             }
         }
+        .opacity(settled ? 0 : 1)
         .onAppear { withAnimation(reduced ? nil : .easeOut(duration: 0.35)) { settled = true } }
         .allowsHitTesting(false).accessibilityHidden(true)
     }

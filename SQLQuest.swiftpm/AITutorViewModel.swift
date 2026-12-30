@@ -7,12 +7,14 @@ struct ChatMessage: Identifiable {
     let role    : String   // "user" | "assistant"
     let content : String
     var isError : Bool = false
+    var trace: [[String]]?
 }
 
 // MARK: - AI Context
 // Passed from the rest of the app so the AI can give contextual advice.
 
 struct AIContext {
+    var multi: MultiTableViewModel?
     var activeJoin       : JoinType? = nil
     var lastFailedQuest  : Quest?    = nil
 }
@@ -41,6 +43,9 @@ final class AITutorViewModel: ObservableObject {
         var ctx = ""
         if let join = context.activeJoin {
             ctx += " The user is currently exploring \(join.rawValue) in the Exploration tab."
+        }
+        if let multi = context.multi {
+            ctx += " Current three-table example: \(multi.generatedSQL) \(multi.insightText)"
         }
         if let quest = context.lastFailedQuest {
             ctx += " The user just failed the quest titled '\(quest.title)' which required a \(quest.correctJoin.rawValue). Scenario: \(quest.scenario) Hint: \(quest.hint)"
@@ -85,9 +90,17 @@ final class AITutorViewModel: ObservableObject {
         isLoading = true
         Task {
             if apiKey.trimmingCharacters(in: .whitespaces).isEmpty {
-                let reply = simulateResponse(to: text)
+                let question = text.lowercased()
+                let topics = ["3-table", "3 table", "3-way", "three table", "three-table", "chain", "pipeline", "second join", "step 2", "enrollment", "course"]
+                let reply: ChatMessage
+                if let example = context.multi, topics.contains(where: question.contains),
+                   !question.contains("wrong"), !question.contains("scenario") {
+                    reply = ChatMessage(role: "assistant", content: "Join Students to Enrollments first, then match the result with Courses. " + example.insightText, trace: example.carolTrace)
+                } else {
+                    reply = ChatMessage(role: "assistant", content: simulateResponse(to: text))
+                }
                 try? await Task.sleep(nanoseconds: 800_000_000)
-                messages.append(ChatMessage(role: "assistant", content: reply))
+                messages.append(reply)
             } else {
                 await callAnthropicAPI(userMessage: text)
             }
@@ -215,9 +228,6 @@ final class AITutorViewModel: ObservableObject {
             pendingScenario = nil
             let verdict = choice == scenario.answer ? "Correct." : "Use " + scenario.answer.rawValue + "."
             return verdict + " " + scenario.reason
-        }
-        if q.contains("3") || q.contains("three") || q.contains("chain") || q.contains("pipeline") {
-            return "Join Students to Enrollments first. Alice appears twice because she has two enrollments. A LEFT JOIN also keeps Carol. An INNER JOIN with Courses then drops Carol because her course ID is NULL."
         }
         if q.contains("inner join") || q.contains("inner") && q.contains("analogy") {
             return "Think of INNER JOIN like a guest list for a VIP event. Only people whose names appear on BOTH the venue's list AND the organizer's list get in. Anyone on just one list gets turned away. Only matched rows survive.\n```sql\nSELECT * FROM A\nINNER JOIN B ON A.id = B.id;\n```"

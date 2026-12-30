@@ -3,17 +3,50 @@ import SwiftUI
 struct AITutorView: View {
     @ObservedObject var vm: AITutorViewModel
     let join: JoinType
-    let explore: () -> Void
+    @ObservedObject var multi: MultiTableViewModel
+    let navigate: (AppSection) -> Void
+    @Environment(\.dynamicTypeSize) private var type
     @State private var clear = false
     @State private var draftKey = ""
 
     var body: some View {
+        GeometryReader { proxy in
+            let wide = proxy.size.width >= 800 && !type.isAccessibilitySize
+            HStack(alignment: .top, spacing: 20) {
+                conversation(wide: wide)
+                    .background(DS.canvas, in: RoundedRectangle(cornerRadius: wide ? 24 : 0))
+                if wide {
+                    Lesson(maxWidth: 560) {
+                        Text("Current example").font(.title2.bold())
+                        Text("Students → Enrollments → Courses").foregroundStyle(.secondary)
+                        SQLCodeView(sql: multi.generatedSQL)
+                        trace
+                    }
+                }
+            }
+            .padding(wide ? 20 : 0)
+            .background(DS.surface)
+        }
+        .navigationTitle("Tutor")
+        .onChange(of: vm.showKeyEntry) { open in if open { draftKey = vm.apiKey } }
+    }
+
+    private var trace: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Trace Carol’s row").font(.headline)
+            DataTable(headers: ["Step", "Result"], rows: multi.carolTrace)
+            Button("Open in 3 Tables") { navigate(.advanced) }
+                .buttonStyle(.borderedProminent).controlSize(.large)
+        }
+    }
+
+    private func conversation(wide: Bool) -> some View {
         VStack(spacing: 0) {
             HStack {
                 Text(vm.apiKey.isEmpty ? "Offline simulation" : "Claude API")
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button(join.rawValue, action: explore)
+                Button(join.rawValue) { navigate(.exploration) }
                     .accessibilityHint("Open this example in Explore")
             }.font(.subheadline).padding()
             Divider()
@@ -38,9 +71,17 @@ struct AITutorView: View {
                         }
                         ForEach(vm.messages) { message in
                             TutorMessage(message: message)
+                            if let rows = message.trace, !wide || rows != multi.carolTrace {
+                                DataTable(headers: ["Step", "Carol’s row"], rows: rows)
+                                Button("Open in 3 Tables") { navigate(.advanced) }
+                                    .buttonStyle(.borderedProminent)
+                            }
                             if message.isError && vm.messages.last?.id == message.id {
                                 Button("Retry") { vm.retry() }.disabled(vm.isLoading)
                             }
+                        }
+                        if !wide && !vm.messages.isEmpty && !vm.isLoading && vm.messages.last?.trace == nil {
+                            DisclosureGroup("Trace the three-table example") { trace.padding(.vertical) }
                         }
                         if vm.isLoading { ProgressView("Preparing a reply…") }
                         Color.clear.frame(height: 1).id("end")
@@ -51,20 +92,22 @@ struct AITutorView: View {
                 .onChange(of: vm.messages.count) { _ in proxy.scrollTo("end") }
                 .onChange(of: vm.isLoading) { _ in proxy.scrollTo("end") }
             }
-            Divider()
             HStack(alignment: .bottom) {
                 TextField("Ask about this query", text: $vm.inputText, axis: .vertical)
-                    .textFieldStyle(.roundedBorder).lineLimit(1...5)
+                    .textFieldStyle(.plain).lineLimit(1...5).padding(.vertical, 12)
                     .onSubmit { vm.send() }
                 Button { vm.send() } label: {
                     Image(systemName: "arrow.up.circle.fill").font(.title2).frame(width: 44, height: 44)
                 }
+                .buttonStyle(.plain).foregroundStyle(.tint)
                 .accessibilityLabel("Send question")
                 .disabled(vm.isLoading || vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .padding(.horizontal).padding(.vertical, 8).frame(maxWidth: 740)
+            .padding(.leading, 18).padding(.trailing, 4).padding(.vertical, 4)
+            .background(DS.surface, in: RoundedRectangle(cornerRadius: 27))
+            .overlay(RoundedRectangle(cornerRadius: 27).stroke(.secondary.opacity(0.18)))
+            .padding().frame(maxWidth: 740)
         }
-        .navigationTitle("Tutor")
         .toolbar {
             Menu {
                 Button("New practice scenario") { vm.generateCustomScenario() }.disabled(vm.isLoading)
@@ -88,6 +131,9 @@ struct AITutorView: View {
                         Button("Use offline simulation") { vm.apiKey = ""; vm.showKeyEntry = false }
                     }
                 }
+                #if os(macOS)
+                .padding().frame(minWidth: 420, minHeight: 320)
+                #endif
                 .navigationTitle("Tutor settings")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -109,11 +155,17 @@ private struct TutorMessage: View {
     let message: ChatMessage
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(message.role == "user" ? "You" : "Tutor").font(.subheadline.bold()).foregroundStyle(.secondary)
+            if message.role != "user" {
+                Text("SQLQuest Tutor").font(.subheadline.bold()).foregroundStyle(.tint)
+            }
             if message.isError {
                 Label(message.content, systemImage: "exclamationmark.triangle")
             } else if message.role == "user" {
                 Text(message.content).textSelection(.enabled)
+                    .padding(14).foregroundStyle(.white)
+                    .background(DS.deepBlue, in: RoundedRectangle(cornerRadius: 20))
+                    .padding(.leading, 42).frame(maxWidth: .infinity, alignment: .trailing)
+                    .accessibilityLabel("You: " + message.content)
             } else {
                 let parts = message.content.components(separatedBy: "```")
                 ForEach(parts.indices, id: \.self) { i in
